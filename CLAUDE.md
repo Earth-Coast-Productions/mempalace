@@ -43,8 +43,10 @@ sudo cp systemd/mempalace.service /etc/systemd/system/mempalace.service
 sudo cp caddy/Caddyfile /etc/caddy/Caddyfile
 sudo cp scripts/mempalace-apply-patches /usr/local/bin/mempalace-apply-patches
 sudo cp scripts/mempalace-auto-update /usr/local/bin/mempalace-auto-update
+sudo cp scripts/mempalace-healthcheck /usr/local/bin/mempalace-healthcheck
+sudo cp systemd/mempalace-healthcheck.service systemd/mempalace-healthcheck.timer /etc/systemd/system/
 sudo cp configs/etc/cron.d/mempalace-auto-update /etc/cron.d/mempalace-auto-update
-sudo chmod +x /usr/local/bin/mempalace-apply-patches /usr/local/bin/mempalace-auto-update
+sudo chmod +x /usr/local/bin/mempalace-apply-patches /usr/local/bin/mempalace-auto-update /usr/local/bin/mempalace-healthcheck
 sudo systemctl daemon-reload
 sudo systemctl restart mempalace caddy        # warn fleet before restarting mempalace
 ```
@@ -56,6 +58,9 @@ diff -q systemd/mempalace.service /etc/systemd/system/mempalace.service
 diff -q caddy/Caddyfile /etc/caddy/Caddyfile
 diff -q scripts/mempalace-apply-patches /usr/local/bin/mempalace-apply-patches
 diff -q scripts/mempalace-auto-update /usr/local/bin/mempalace-auto-update
+diff -q scripts/mempalace-healthcheck /usr/local/bin/mempalace-healthcheck
+diff -q systemd/mempalace-healthcheck.service /etc/systemd/system/mempalace-healthcheck.service
+diff -q systemd/mempalace-healthcheck.timer /etc/systemd/system/mempalace-healthcheck.timer
 diff -q configs/etc/cron.d/mempalace-auto-update /etc/cron.d/mempalace-auto-update
 ```
 
@@ -70,7 +75,7 @@ A `mempalace-healthcheck.timer` (every 3 min) probes a real MCP handshake throug
 - **Isolate gateway vs engine** with a real handshake (NOT curl — `GET /sse` is 200 in every failure mode): probe direct to `mcp-proxy` (`:8112`) vs through Caddy (`:8111`).
 - `404 Could not find session` / empty SSE `Content-Type` through `:8111` while `:8112` works = **Caddy gateway degraded** -> `systemctl restart caddy` (Caddy here fronts only mempalace). Caused the 2026-07-07 multi-day outage.
 - After any fix, a stale client keeps 404ing until it reconnects (`/mcp` or a fresh session).
-- Full post-mortem + watchdog: `README.md`, `TODO.md`, `/opt/standards/DEBUGGING.md`.
+- Full post-mortem + watchdog: `README.md`, `docs/todo-archive-2026.md`, `/opt/standards/DEBUGGING.md`.
 
 ## Adding a patch
 

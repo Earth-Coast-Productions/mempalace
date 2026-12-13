@@ -29,7 +29,7 @@ Clients connect to `http://192.168.33.10:8111/sse` exactly as before — the shi
 
 ## Why the Caddy shim exists
 
-Newer Claude Code MCP SDK probes six OAuth-discovery paths plus `POST /register` on every connect/reconnect, expecting JSON error bodies per RFC 6749 §5.2. `mcp-proxy` 0.11.0 returns plain-text "Not Found" 404s for these paths, which the SDK can't parse — it then reports `SDK auth failed: Invalid OAuth error response: SyntaxError` and refuses to fetch tools. Caddy intercepts the probe paths and returns proper `application/json` 404 bodies so the SDK falls through to no-auth cleanly. Bug surfaced 2026-06-08; shim deployed 2026-06-09.
+Newer Claude Code MCP SDK probes six OAuth-discovery paths plus `POST /register` on every connect/reconnect, expecting JSON error bodies per RFC 6749 §5.2. `mcp-proxy` (seen on 0.11.0; 0.15.0 runs today) returned plain-text "Not Found" 404s for these paths, which the SDK can't parse — it then reports `SDK auth failed: Invalid OAuth error response: SyntaxError` and refuses to fetch tools. Caddy intercepts the probe paths and returns proper `application/json` 404 bodies so the SDK falls through to no-auth cleanly. Bug surfaced 2026-06-08; shim deployed 2026-06-09.
 
 ## Files in this repo
 
@@ -40,6 +40,8 @@ Newer Claude Code MCP SDK probes six OAuth-discovery paths plus `POST /register`
 | `scripts/mempalace-apply-patches` | `/usr/local/bin/mempalace-apply-patches` | Idempotent patch reapply — single source of truth; called by the unit's `ExecStartPre` and by the auto-update script |
 | `scripts/mempalace-auto-update` | `/usr/local/bin/mempalace-auto-update` | Run weekly by the cron entry below |
 | `configs/etc/cron.d/mempalace-auto-update` | `/etc/cron.d/mempalace-auto-update` | Sunday 04:00 UTC trigger for the auto-update |
+| `scripts/mempalace-healthcheck` | `/usr/local/bin/mempalace-healthcheck` | Handshake probe and self-heal, run by the timer below |
+| `systemd/mempalace-healthcheck.{service,timer}` | `/etc/systemd/system/` | Runs the healthcheck every 3 minutes |
 
 ## Ops
 
@@ -69,7 +71,9 @@ sudo cp systemd/mempalace.service /etc/systemd/system/mempalace.service
 sudo cp caddy/Caddyfile /etc/caddy/Caddyfile
 sudo cp scripts/mempalace-apply-patches /usr/local/bin/mempalace-apply-patches
 sudo cp scripts/mempalace-auto-update /usr/local/bin/mempalace-auto-update
-sudo chmod +x /usr/local/bin/mempalace-apply-patches /usr/local/bin/mempalace-auto-update
+sudo cp scripts/mempalace-healthcheck /usr/local/bin/mempalace-healthcheck
+sudo cp systemd/mempalace-healthcheck.service systemd/mempalace-healthcheck.timer /etc/systemd/system/
+sudo chmod +x /usr/local/bin/mempalace-apply-patches /usr/local/bin/mempalace-auto-update /usr/local/bin/mempalace-healthcheck
 sudo systemctl daemon-reload
 sudo systemctl restart mempalace caddy
 ```
@@ -81,6 +85,9 @@ diff -q systemd/mempalace.service /etc/systemd/system/mempalace.service
 diff -q caddy/Caddyfile /etc/caddy/Caddyfile
 diff -q scripts/mempalace-apply-patches /usr/local/bin/mempalace-apply-patches
 diff -q scripts/mempalace-auto-update /usr/local/bin/mempalace-auto-update
+diff -q scripts/mempalace-healthcheck /usr/local/bin/mempalace-healthcheck
+diff -q systemd/mempalace-healthcheck.service /etc/systemd/system/mempalace-healthcheck.service
+diff -q systemd/mempalace-healthcheck.timer /etc/systemd/system/mempalace-healthcheck.timer
 ```
 
 ## Auto-update
