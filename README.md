@@ -94,6 +94,8 @@ diff -q systemd/mempalace-healthcheck.timer /etc/systemd/system/mempalace-health
 
 `scripts/mempalace-auto-update` runs Sunday 04:00 UTC via the cron entry at `configs/etc/cron.d/mempalace-auto-update`. It snapshots `/opt/mempalace/data/palace`, runs `pip install --upgrade mempalace`, reapplies local patches from `patches/`, restarts the service, and rolls back on health-check failure. Keeps the 4 most recent snapshots.
 
+A library with a security fix gets a line in `floors.txt`: the next run raises it, and puts the old versions back when the new set does not install, fit or start (they are kept in `/var/backups/mempalace-versions/`). Test: `tests/test-auto-update.sh`, in a container.
+
 The cron entry deliberately fires during the lowest-traffic window because each restart breaks long-lived MCP sessions on other VMs (-32602) until clients run `/mcp` to reconnect.
 
 ## Why the idle-exit watchdog is disabled

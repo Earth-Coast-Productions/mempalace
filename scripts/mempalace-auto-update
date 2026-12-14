@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
 # /usr/local/bin/mempalace-auto-update
 # Weekly auto-update for the MemPalace MCP server.
-# Snapshots the palace, upgrades the package in-venv, applies local patches,
-# restarts the service, and rolls back if the new build doesn't come up.
+# Snapshots the palace, upgrades the package in-venv, raises its libraries to the
+# floors of the repo's floors.txt, applies local patches and restarts the service.
+# The versions from before come back by themselves when the new set does not install,
+# does not fit together or does not start. The palace itself is never put back by
+# this script: the snapshot's path is in the log.
+# Exit: 0 fine, 1 versions unknown, 2 did not start, 3/4 patches, 5 the set does not
+# install or fit (the running server was not touched), 6 the floors could not be asked.
+# Test: tests/test-auto-update.sh (in a container; it uses the MEMPALACE_* overrides).
 
 set -euo pipefail
 
-VENV=/opt/mempalace/venv
-PALACE=/opt/mempalace/data/palace
+VENV=${MEMPALACE_VENV:-/opt/mempalace/venv}
+PALACE=${MEMPALACE_PALACE:-/opt/mempalace/data/palace}
+FLOORS=${MEMPALACE_FLOORS:-/root/mempalace/floors.txt}
+FREEZE_DIR=${MEMPALACE_FREEZE_DIR:-/var/backups/mempalace-versions}
+PATCHER=${MEMPALACE_PATCHER:-/usr/local/bin/mempalace-apply-patches}
+WAIT=${MEMPALACE_WAIT:-5}
 SERVICE=mempalace
 SNAPSHOT_KEEP=4
 PATCHES_DIR=/root/mempalace/patches
-SITE_PKGS="$VENV/lib/python3.12/site-packages/mempalace"
 
 ts() { date -Is; }
 echo "=== $(ts) mempalace-auto-update start ==="
@@ -24,7 +33,7 @@ apply_patches() {
     # Delegate to the standalone reapply script — single source of truth,
     # also wired as mempalace.service ExecStartPre so a manual restart can't
     # resurrect an unpatched server. See /usr/local/bin/mempalace-apply-patches.
-    PATCHES_DIR="$PATCHES_DIR" /usr/local/bin/mempalace-apply-patches
+    PATCHES_DIR="$PATCHES_DIR" "$PATCHER"
 }
 
 CURRENT=$("$VENV/bin/pip" show mempalace 2>/dev/null | awk '/^Version:/ {print $2}')
@@ -38,13 +47,24 @@ fi
 
 echo "Installed: $CURRENT  Latest: $LATEST"
 
-if [ "$CURRENT" = "$LATEST" ]; then
+# What pip would change to reach the floors; empty = they are met. A floor that cannot be asked must not hold back mempalace's own update.
+RAISE="" FLOORS_BAD=0
+if asked=$("$VENV/bin/pip" install --dry-run -r "$FLOORS" 2>&1); then
+    RAISE=$(sed -n 's/^Would install //p' <<<"$asked")
+    echo "Floors: ${RAISE:-all met}"
+else
+    FLOORS_BAD=1
+    echo "ERROR: pip could not work out the floors of $FLOORS: $(tail -n 1 <<<"$asked")"
+fi
+
+if [ "$CURRENT" = "$LATEST" ] && [ -z "$RAISE" ]; then
     echo "Up to date — no upgrade. Reapplying patches in case site-packages was touched."
     if ! apply_patches; then
         echo "ERROR: patch reapply failed on same-version run. Aborting."
         exit 4
     fi
     echo "=== $(ts) mempalace-auto-update done ==="
+    [ "$FLOORS_BAD" -eq 0 ] || exit 6
     exit 0
 fi
 
@@ -52,8 +72,26 @@ SNAP="${PALACE}.bak-pre-${LATEST}-$(date +%Y%m%d-%H%M%S)"
 echo "Snapshotting palace to $SNAP"
 cp -a "$PALACE" "$SNAP"
 
-echo "Upgrading mempalace $CURRENT -> $LATEST"
-"$VENV/bin/pip" install --upgrade "mempalace==$LATEST"
+mkdir -p "$FREEZE_DIR"
+BEFORE="$FREEZE_DIR/$(date +%Y%m%d-%H%M%S).txt"
+"$VENV/bin/pip" freeze > "$BEFORE"
+back() { echo "Putting back the versions of $BEFORE"; "$VENV/bin/pip" install -q --no-deps -r "$BEFORE"; }
+
+new_set() {
+    if [ "$CURRENT" != "$LATEST" ]; then
+        echo "Upgrading mempalace $CURRENT -> $LATEST"
+        "$VENV/bin/pip" install --upgrade "mempalace==$LATEST" || return 1
+    fi
+    if [ "$FLOORS_BAD" -eq 0 ]; then
+        "$VENV/bin/pip" install -q -r "$FLOORS" || return 1
+    fi
+    "$VENV/bin/pip" check
+}
+if ! new_set; then
+    echo "ERROR: the new set does not install or does not fit together. Service NOT restarted."
+    back
+    exit 5
+fi
 
 if ! apply_patches; then
     echo "ERROR: patches do not apply to $LATEST. Service NOT restarted."
@@ -63,15 +101,19 @@ fi
 
 echo "Restarting $SERVICE"
 systemctl restart "$SERVICE"
-sleep 5
+sleep "$WAIT"
 
 if ! systemctl is-active --quiet "$SERVICE"; then
     echo "ERROR: $SERVICE failed to start after upgrade — see journalctl -u $SERVICE"
-    echo "Snapshot preserved at $SNAP for rollback."
+    back
+    systemctl restart "$SERVICE"
+    sleep "$WAIT"
+    systemctl is-active --quiet "$SERVICE" && echo "The old versions run again." || echo "ERROR: $SERVICE does not run with the old versions either."
+    echo "Snapshot preserved at $SNAP, should the palace itself be needed."
     exit 2
 fi
 
-echo "Upgrade $CURRENT -> $LATEST complete; service active."
+echo "Upgrade $CURRENT -> $LATEST complete${RAISE:+ (floors: $RAISE)}; service active."
 
 # Prune old snapshots, keep the N most recent.
 mapfile -t SNAPS < <(ls -1dt "${PALACE}".bak-pre-* 2>/dev/null || true)
@@ -83,3 +125,4 @@ if [ "${#SNAPS[@]}" -gt "$SNAPSHOT_KEEP" ]; then
 fi
 
 echo "=== $(ts) mempalace-auto-update done ==="
+[ "$FLOORS_BAD" -eq 0 ] || exit 6

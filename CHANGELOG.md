@@ -18,6 +18,11 @@ Entries below were derived from this repo's git history. The repo is small
 ## [Unreleased]
 
 ### Changed
+- **2026-12-14 — the weekly update keeps the libraries current too.** `floors.txt` holds the oldest version of a library that may stay in the venv; `scripts/mempalace-auto-update` raises what
+  is below it (pip alone upgrades a library only when mempalace asks for it). New in the script: it saves the versions from before in `/var/backups/mempalace-versions/` and puts them back by itself when
+  the new set does not install, does not fit together (`pip check`) or does not start. First floors: filelock, fsspec, oauthlib, urllib3. `tests/test-auto-update.sh` (run it in a container).
+  Tried with the live set on `.40`: save, search and diary work before and after, only the four moved. Takes effect at the next weekly run, 2026-12-20 04:00 UTC, because a restart cuts every connected session off.
+
 - **2026-11-20 — mcp-proxy 0.12.0 → 0.15.0** (mempalace 3.12.0 was already the latest on PyPI).
   Picks up the 0.13.1/0.13.2 security releases (cryptography 50, PyJWT 2.15, Starlette 1.10, certifi
   dropping the compromised emSign ECC root). Upgraded in place with pip's default only-if-needed strategy:

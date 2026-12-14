@@ -1,0 +1,7 @@
+# The oldest version of a library that the weekly update (scripts/mempalace-auto-update) leaves in the venv.
+# pip upgrades mempalace only, and its libraries only when mempalace asks for it. So a library with a security fix gets a line here.
+# One requirement per line, with a ceiling where the next major could break a caller.
+filelock>=4.2.1
+fsspec>=2026.6.0
+oauthlib>=4.0.1
+urllib3>=2.8.0,<3
